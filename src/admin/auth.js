@@ -69,6 +69,6 @@ export const adminGuard = async (to) => {
 
   const user = await getAdminUser().catch(() => null)
   if (needsAdmin && !user) return { name: 'admin-login', query: { next: to.fullPath } }
-  if (isLoginPage && user) return { name: 'admin-menu' }
+  if (isLoginPage && user) return { name: 'admin-orders' }
   return true
 }

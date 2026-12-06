@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   ExternalLink,
   LogOut,
   Settings2,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import { adminUser, signOut } from '../auth'
+import { useOrders } from '../use-orders'
 
 // The finance app's sidebar body: the app's name at the top, pinned links, a collapsible Setup
 // group, and who is signed in at the foot.
@@ -20,7 +22,13 @@ defineProps({
 })
 const emit = defineEmits(['close'])
 
-const LINKS = [{ label: 'Menu Items', to: { name: 'admin-menu' }, icon: UtensilsCrossed }]
+// Orders still waiting for someone to confirm them, shown beside the Orders link.
+const { newCount } = useOrders()
+
+const LINKS = [
+  { label: 'Orders', to: { name: 'admin-orders' }, icon: ClipboardList, count: newCount },
+  { label: 'Menu Items', to: { name: 'admin-menu' }, icon: UtensilsCrossed },
+]
 const SETUP = [
   { label: 'Sections', to: { name: 'admin-sections' } },
   { label: 'Outlet & Hours', to: { name: 'admin-outlet' } },
@@ -82,6 +90,10 @@ const logout = async () => {
         <RouterLink :to="link.to" class="sidebar__link">
           <component :is="link.icon" :size="14" :stroke-width="1.75" class="sidebar__icon" />
           <span>{{ link.label }}</span>
+          <span v-if="link.count?.value" class="sidebar__count">
+            {{ link.count.value }}
+            <span class="visually-hidden">new</span>
+          </span>
         </RouterLink>
       </li>
     </ul>
@@ -265,6 +277,20 @@ const logout = async () => {
     0 0 0 1px var(--line-5);
   color: var(--n-900);
   font-weight: 500;
+}
+
+.sidebar__count {
+  min-width: 18px;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--n-900);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .sidebar__group {

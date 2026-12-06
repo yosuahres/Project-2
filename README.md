@@ -14,7 +14,7 @@ see only what is shown, and lets only the logins listed in `menu_admins` change 
 
 1. Create a Supabase project.
 2. In its SQL editor, run the files in `supabase/migrations/` in order: `0001_menu.sql`,
-   `0002_menu_seed.sql`, `0003_item_sold_out.sql`. The seed fills in the menu as it stood before
+   `0002_menu_seed.sql`, `0003_item_sold_out.sql`, `0004_orders.sql`, `0005_order_estimates.sql`. The seed fills in the menu as it stood before
    the move (214 items in 18 sections), the outlet and its hours. All are safe to run again; the
    seed never overwrites a change made in the admin. When a new file is added later, run just that
    one.
@@ -49,6 +49,11 @@ not set up.
 
 `/admin` signs in with email and password and offers:
 
+- **Orders**: orders sent from the course, newest arrivals announced with a chime and a count in
+  the sidebar on every admin page. Each card shows the guest's name, hole, items, note and total,
+  and one button that moves it on: New → Confirmed → Preparing → On the way → Delivered. **Back**
+  undoes a wrong tap; **Cancel** cancels the order. The guest's phone shows each change within
+  about ten seconds. The page lists the last 24 hours.
 - **Menu Items**: every item with its price, section and status. Search, filter by section or
   status, add, edit, hide, delete. The **Available** switch marks an item sold out in one tap:
   guests still see it, greyed out and labelled "Sold out", until it is switched back. (Hiding an
@@ -62,6 +67,31 @@ It is drawn to match the finance app (finance-apps), so staff who use both find 
 
 Changes show on guests' phones the next time they open the menu. A phone that has opened it
 before shows its saved copy first and swaps in the fresh one as soon as it arrives.
+
+## Ordering from the course
+
+With Supabase set up, each menu item has a **+** button. The guest picks items, opens the order
+bar at the bottom, adds a note to any item or to the whole order, enters their name, taps the hole
+they are on (1–18) and sends it. They land on
+a page that follows the order (`/en/order/<id>`), and the menu links back to it for six hours.
+
+- Prices are taken from the menu in the database, never from the phone, and are copied onto the
+  order so later price changes don't alter it. Sold-out and hidden items are refused.
+- Guests cannot read the orders table. A phone follows its own order by the order's id, a random
+  uuid that only it was given.
+- Nothing is paid in the app: the order says what to bring where, and the total to collect.
+- As a guard against someone flooding the front office, no more than 30 orders are accepted in
+  any five minutes (`place_order` in `0004_orders.sql`).
+- The number of holes is set in two places: the check on `orders.hole` in the migration and
+  `HOLE_COUNT` in `src/data/orders.js`.
+- A guest can cancel their own order while it is still new, and order the same again once it is
+  over. The admin prints a kitchen ticket from each order card.
+- Delivery estimates are learned from the order history (`0005_order_estimates.sql`): every
+  status change is recorded, and the median time of each step over the last 30 days is used,
+  per menu category for the kitchen and per hole for the runner, with defaults until there are
+  10 orders to go on. Nothing is set per item. The front office's buttons are what it learns
+  from, so they should be tapped when things actually happen. "Kitchen busy" on the Orders page
+  adds 10–30 minutes to every estimate and turns itself off after two hours.
 
 ## Development
 

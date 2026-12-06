@@ -35,10 +35,14 @@ const goBack = () => {
     </button>
 
     <Transition name="fade">
-      <span v-if="isSolid" class="app-header__title">Indah Puri</span>
+      <span v-if="route.meta.headerTitleKey" class="app-header__title app-header__title--page">
+        {{ t(route.meta.headerTitleKey) }}
+      </span>
+      <span v-else-if="isSolid" class="app-header__title">Indah Puri</span>
     </Transition>
 
     <button
+      v-if="!route.meta.hideNav"
       type="button"
       class="icon-button app-header__menu"
       :aria-label="t('common.openMenu')"
@@ -78,6 +82,19 @@ const goBack = () => {
 
 .icon-button + .app-header__title {
   padding-left: 0;
+}
+
+/* A page's own title, centred across the whole bar whatever buttons sit beside it. */
+.app-header__title--page {
+  position: absolute;
+  right: 56px;
+  left: 56px;
+  padding-left: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-header__menu {

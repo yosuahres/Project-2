@@ -30,55 +30,58 @@ const discoverIcon = computed(() => (props.discover === 'menu' ? 'utensils' : 'f
   <section class="intro">
     <img :src="logo" alt="Indah Puri" class="intro__logo" width="343" height="153" />
 
-    <RouterLink
-      v-if="outlet"
-      :to="{ name: 'about', params: { lang } }"
-      class="intro__card intro__outlet"
-    >
-      <div>
-        <h1 class="intro__name">{{ outlet.name }}</h1>
-        <p class="intro__hours">{{ todayHours }}</p>
+    <!-- One card: the outlet (leading to About), the way to the other page, and under them
+         whatever the page adds, such as the link to an order on its way. -->
+    <div class="intro__card">
+      <div class="intro__row">
+        <RouterLink v-if="outlet" :to="{ name: 'about', params: { lang } }" class="intro__outlet">
+          <h1 class="intro__name">{{ outlet.name }}</h1>
+          <p class="intro__hours">{{ todayHours }}</p>
+        </RouterLink>
+        <RouterLink :to="{ name: discover, params: { lang } }" class="intro__pill">
+          <AppIcon :name="discoverIcon" :size="16" />
+          {{ t(`nav.${discover}`) }}
+        </RouterLink>
       </div>
-      <AppIcon name="chevronRight" :size="22" />
-    </RouterLink>
-
-    <div class="intro__card intro__discover">
-      <h2 class="intro__discover-title">{{ t('intro.discoverMore') }}</h2>
-      <RouterLink :to="{ name: discover, params: { lang } }" class="intro__pill">
-        <AppIcon :name="discoverIcon" :size="16" />
-        {{ t(`nav.${discover}`) }}
-      </RouterLink>
+      <slot />
     </div>
   </section>
 </template>
 
 <style scoped>
+/* Kept short: guests come for the menu, so it should start well inside the first screen. */
 .intro {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 0 16px 16px;
+  gap: 10px;
+  padding: 0 16px 8px;
 }
 
+/* Sits up in the header's row, beside the menu button, instead of taking a band of its own. */
 .intro__logo {
-  width: min(260px, 70%);
+  width: min(170px, 46%);
   height: auto;
-  margin: 0 auto 8px;
+  margin: calc(-1 * var(--header-height) + 8px) auto 0;
 }
 
 .intro__card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
+  overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
 }
 
-.intro__outlet:active {
-  background: var(--color-bg);
+.intro__row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.intro__outlet {
+  flex: 1;
+  min-width: 0;
 }
 
 .intro__name {
@@ -93,13 +96,9 @@ const discoverIcon = computed(() => (props.discover === 'menu' ? 'utensils' : 'f
   font-size: 13px;
 }
 
-.intro__discover-title {
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .intro__pill {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
   min-height: 36px;

@@ -111,6 +111,13 @@ export const retryLoadMenu = () => {
   return loadMenu()
 }
 
+// For when the menu is known to have changed under the guest: an order refused because something
+// just sold out.
+export const refreshMenu = () => {
+  isFresh = false
+  return loadMenu()
+}
+
 const shared = readonly(state)
 
 export const useMenu = () => {
