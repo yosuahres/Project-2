@@ -1,14 +1,20 @@
 <script setup>
-import { provide, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import './admin.css'
 import AdminSidebar from './components/AdminSidebar.vue'
 import AdminToaster from './components/AdminToaster.vue'
+import { startOrderWatch, stopOrderWatch } from './use-orders'
+import { isOrdersFullscreen } from './use-orders-fullscreen'
 
 // The frame the admin pages sit in, as the finance app's ModuleShell draws it: a fixed rail on
 // wide screens, a drawer below 1024px that the top bar's menu button opens.
 const isDrawerOpen = ref(false)
 provide('admin:openDrawer', () => (isDrawerOpen.value = true))
+
+// Orders are watched from every admin page, so a new one is heard while editing the menu too.
+onMounted(startOrderWatch)
+onBeforeUnmount(stopOrderWatch)
 
 const route = useRoute()
 watch(
@@ -22,7 +28,11 @@ const onKeydown = (event) => {
 </script>
 
 <template>
-  <div class="admin admin-shell" @keydown="onKeydown">
+  <div
+    class="admin admin-shell"
+    :class="{ 'is-fullscreen': isOrdersFullscreen }"
+    @keydown="onKeydown"
+  >
     <aside class="admin-shell__rail">
       <AdminSidebar />
     </aside>
@@ -124,5 +134,11 @@ const onKeydown = (event) => {
   .admin-shell__drawer {
     display: none;
   }
+}
+
+/* Orders full screen: nothing but the page. */
+.admin-shell.is-fullscreen .admin-shell__rail,
+.admin-shell.is-fullscreen .admin-shell__drawer {
+  display: none;
 }
 </style>

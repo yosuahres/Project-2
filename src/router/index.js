@@ -27,6 +27,18 @@ const routes = [
     component: () => import('@/views/AboutView.vue'),
     meta: { titleKey: 'nav.about', showBack: true },
   },
+  {
+    path: `/${LANG}/order`,
+    name: 'checkout',
+    component: () => import('@/views/CheckoutView.vue'),
+    meta: { titleKey: 'nav.order', showBack: true, hideNav: true, headerTitleKey: 'order.title' },
+  },
+  {
+    path: `/${LANG}/order/:id`,
+    name: 'order',
+    component: () => import('@/views/OrderView.vue'),
+    meta: { titleKey: 'nav.order', showBack: true, hideNav: true },
+  },
   // The menu admin. Not translated: it is for staff, and lives outside the language paths.
   {
     path: '/admin/login',
@@ -39,7 +51,13 @@ const routes = [
     component: () => import('@/admin/AdminLayout.vue'),
     meta: { admin: true, requiresAdmin: true },
     children: [
-      { path: '', redirect: { name: 'admin-menu' } },
+      { path: '', redirect: { name: 'admin-orders' } },
+      {
+        path: 'orders',
+        name: 'admin-orders',
+        component: () => import('@/admin/views/AdminOrdersView.vue'),
+        meta: { title: 'Orders' },
+      },
       {
         path: 'menu',
         name: 'admin-menu',

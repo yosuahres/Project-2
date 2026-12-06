@@ -7,7 +7,9 @@ import CategorySheet from '@/components/CategorySheet.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import LoadStatus from '@/components/LoadStatus.vue'
 import { useI18n } from '@/i18n'
-import { POPULAR_ID } from '@/data/menu'
+import { formatPrice, POPULAR_ID } from '@/data/menu'
+import { useCart } from '@/data/cart'
+import { getLastOrder } from '@/data/orders'
 import { useMenu } from '@/data/menu-store'
 import { searchMenu } from '@/data/menu-search'
 
@@ -16,8 +18,13 @@ const SCROLL_IDLE_MS = 150
 // Screen readers hear the result count once typing pauses, not on every keystroke.
 const ANNOUNCE_DELAY_MS = 600
 
-const { t, localize } = useI18n()
+const { lang, t, localize } = useI18n()
 const { status, menuGroups, menuCategories, retry } = useMenu()
+
+const cart = useCart()
+// An order this phone placed in the last few hours, to follow while it is on its way or to order
+// the same again once it is over.
+const lastOrder = getLastOrder()
 
 const query = ref('')
 const activeCategoryId = ref(menuCategories.value[0]?.id)
@@ -149,7 +156,21 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <OutletIntro discover="fields" />
+  <OutletIntro discover="fields">
+    <RouterLink
+      v-if="lastOrder"
+      :to="{ name: 'order', params: { lang, id: lastOrder.id } }"
+      class="last-order"
+    >
+      <span>
+        <strong class="last-order__title">{{ t('order.track', { no: lastOrder.orderNo }) }}</strong>
+        <span class="last-order__hint">
+          {{ lastOrder.isFinished ? t('order.orderAgainHint') : t('order.trackHint') }}
+        </span>
+      </span>
+      <AppIcon name="chevronRight" :size="20" />
+    </RouterLink>
+  </OutletIntro>
 
   <LoadStatus v-if="status !== 'ready'" :status="status" @retry="retry" />
 
@@ -237,6 +258,25 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <RouterLink
+      v-if="cart.count.value"
+      :to="{ name: 'checkout', params: { lang } }"
+      class="cart-bar"
+    >
+      <span class="cart-bar__basket" aria-hidden="true">
+        <AppIcon name="basket" :size="26" />
+        <span class="cart-bar__badge">{{ cart.count.value }}</span>
+      </span>
+      <span class="cart-bar__total">
+        <span>{{ t('order.total') }}</span>
+        <strong>{{ formatPrice(cart.total.value) }}</strong>
+      </span>
+      <span class="cart-bar__action">
+        <span>{{ t('order.checkout') }}</span>
+        <span>({{ cart.count.value }})</span>
+      </span>
+    </RouterLink>
   </template>
 
   <CategorySheet
@@ -248,8 +288,116 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* The bottom row of the intro card, tinted so an order on its way is the thing that stands out. */
+.last-order {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.last-order__title,
+.last-order__hint {
+  display: block;
+}
+
+.last-order__title {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.last-order__hint {
+  font-size: 13px;
+}
+
+/* Rides the bottom of the screen while the menu scrolls, and comes to rest after the last item:
+   a white basket tile with the item count, then the total and the way to the order in orange. */
+.cart-bar {
+  position: sticky;
+  bottom: calc(12px + var(--safe-bottom));
+  z-index: 10;
+  display: flex;
+  align-items: stretch;
+  width: calc(100% - 24px);
+  min-height: 64px;
+  margin: 16px 12px 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-accent-strong);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  color: #ffffff;
+}
+
+.cart-bar__basket {
+  position: relative;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 64px;
+  background: var(--color-surface);
+  color: var(--color-accent-strong);
+}
+
+.cart-bar__badge {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-accent-strong);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The amount is never squeezed or broken; when room runs short it is the button's words that
+   wrap onto a second line. */
+.cart-bar__total {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 16px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cart-bar__total span {
+  font-size: 14px;
+}
+
+.cart-bar__total strong {
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+/* Two pieces, "CHECK OUT" and "(3)": side by side when there is room, stacked when there is
+   not, and on the narrowest phones with a large total the words themselves may wrap too. */
+.cart-bar__action {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  column-gap: 0.3em;
+  align-self: center;
+  min-width: 0;
+  padding: 8px 18px 8px 0;
+  line-height: 1.3;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+
 .menu-search {
-  padding: 16px 12px 4px;
+  padding: 6px 12px 0;
 }
 
 .menu-search__summary {
@@ -265,7 +413,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: stretch;
   height: var(--tabs-height);
-  margin-top: 12px;
+  margin-top: 10px;
   background: var(--color-surface);
   box-shadow: 0 1px 0 var(--color-border);
 }
@@ -341,6 +489,11 @@ onBeforeUnmount(() => {
 
 .menu__group {
   margin: 28px 4px 0;
+}
+
+/* The first heading follows the tabs directly; it needs no break above it. */
+.menu__group:first-child {
+  margin-top: 14px;
   font-size: 22px;
   font-weight: 700;
   line-height: 1.25;

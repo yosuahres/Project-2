@@ -19,7 +19,7 @@ const isSigningIn = ref(false)
 // Only ever return to an admin page, so a crafted link can't send someone elsewhere.
 const nextPage = () => {
   const next = route.query.next
-  return typeof next === 'string' && next.startsWith('/admin/') ? next : { name: 'admin-menu' }
+  return typeof next === 'string' && next.startsWith('/admin/') ? next : { name: 'admin-orders' }
 }
 
 const describeSignInError = (cause) => {

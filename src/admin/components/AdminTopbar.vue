@@ -20,7 +20,7 @@ const openDrawer = inject('admin:openDrawer')
     </button>
 
     <nav aria-label="Breadcrumb" class="topbar__crumbs">
-      <RouterLink :to="{ name: 'admin-menu' }" aria-label="Home" class="topbar__home">
+      <RouterLink :to="{ name: 'admin-orders' }" aria-label="Home" class="topbar__home">
         <House :size="16" :stroke-width="1.75" />
       </RouterLink>
       <span aria-hidden="true" class="topbar__slash topbar__wide">/</span>

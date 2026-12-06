@@ -25,6 +25,9 @@ const SUPABASE_STAND_IN = `
   grant usage on schema auth, public to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated;
   alter default privileges in schema public grant all on functions to anon, authenticated;
+
+  -- Supabase's realtime service listens to this publication; 0004 adds orders to it.
+  create publication supabase_realtime;
 `
 
 let db
@@ -262,5 +265,414 @@ describe('an admin', () => {
       "select updated_at > created_at as touched from public.menu_items where id = 'hf-5'",
     )
     expect(rows[0].touched).toBe(true)
+  })
+})
+
+describe('ordering from the course', () => {
+  const placeOrder = (items, { name = 'Budi', hole = 7, note = '' } = {}) =>
+    db.query('select public.place_order($1, $2, $3, $4::jsonb) as placed', [
+      name,
+      hole,
+      note,
+      JSON.stringify(items),
+    ])
+
+  let placed
+
+  it('lets a guest place an order, priced from the menu', async () => {
+    const { rows } = await asGuest(() =>
+      placeOrder(
+        [
+          { id: 'hf-3', quantity: 2, price: 1 },
+          { id: 'hf-11', quantity: 1, note: '  extra sambal ' },
+        ],
+        { name: '  Budi ', note: 'No chili' },
+      ),
+    )
+    placed = rows[0].placed
+    expect(placed.order_no).toBeGreaterThan(0)
+
+    const prices = await db.query(
+      "select id, price from public.menu_items where id in ('hf-3', 'hf-11') order by id",
+    )
+    const [hf11, hf3] = prices.rows
+    const order = await db.query('select * from public.orders where id = $1', [placed.id])
+    expect(order.rows[0]).toMatchObject({
+      customer_name: 'Budi',
+      hole: 7,
+      note: 'No chili',
+      status: 'new',
+      total: hf3.price * 2 + hf11.price,
+    })
+  })
+
+  it('lets that guest follow the order by its id', async () => {
+    const { rows } = await asGuest(() =>
+      db.query('select public.order_status($1) as found', [placed.id]),
+    )
+    expect(rows[0].found).toMatchObject({ order_no: placed.order_no, status: 'new', hole: 7 })
+    expect(rows[0].found.items.map((line) => line.quantity).sort()).toEqual([1, 2])
+    expect(rows[0].found.items.map((line) => line.note).sort()).toEqual(['', 'extra sambal'])
+
+    const unknown = await asGuest(() =>
+      db.query("select public.order_status('00000000-0000-0000-0000-000000000000') as found"),
+    )
+    expect(unknown.rows[0].found).toBeNull()
+  })
+
+  it('keeps the orders themselves from guests and from logins that are not admins', async () => {
+    await expect(asGuest(() => db.query('select 1 from public.orders'))).rejects.toThrow(
+      /permission denied/,
+    )
+    await expect(
+      asGuest(() =>
+        db.query("insert into public.orders (customer_name, hole, total) values ('X', 1, 0)"),
+      ),
+    ).rejects.toThrow(/permission denied/)
+    expect(await as(staffId, () => count('select 1 from public.orders'))).toBe(0)
+    const changed = await as(staffId, () =>
+      db.query("update public.orders set status = 'cancelled' returning id"),
+    )
+    expect(changed.rows).toHaveLength(0)
+  })
+
+  it('refuses sold-out, hidden and unknown items, naming them', async () => {
+    await db.query("update public.menu_items set is_sold_out = true where id = 'hf-5'")
+    await expect(
+      asGuest(() =>
+        placeOrder([
+          { id: 'hf-3', quantity: 1 },
+          { id: 'hf-5', quantity: 1 },
+          { id: 'nope', quantity: 1 },
+        ]),
+      ),
+    ).rejects.toMatchObject({
+      message: 'items_unavailable',
+      detail: expect.stringContaining('hf-5'),
+    })
+    await db.query("update public.menu_items set is_sold_out = false where id = 'hf-5'")
+  })
+
+  it('refuses an empty order, silly quantities and a hole that does not exist', async () => {
+    await expect(asGuest(() => placeOrder([]))).rejects.toThrow('order_empty')
+    await expect(asGuest(() => placeOrder([{ id: 'hf-3', quantity: 0 }]))).rejects.toThrow(
+      'order_too_large',
+    )
+    await expect(asGuest(() => placeOrder([{ id: 'hf-3', quantity: 21 }]))).rejects.toThrow(
+      'order_too_large',
+    )
+    await expect(
+      asGuest(() => placeOrder([{ id: 'hf-3', quantity: 1 }], { hole: 19 })),
+    ).rejects.toThrow(/check constraint/)
+    await expect(
+      asGuest(() => placeOrder([{ id: 'hf-3', quantity: 1 }], { name: '  ' })),
+    ).rejects.toThrow(/check constraint/)
+  })
+
+  it('lets an admin see the order and move it along, but not rewrite it', async () => {
+    const seen = await as(adminId, () =>
+      db.query(
+        `select o.status, count(i.id)::int as lines
+           from public.orders o join public.order_items i on i.order_id = o.id
+          where o.id = $1 group by o.status`,
+        [placed.id],
+      ),
+    )
+    expect(seen.rows).toEqual([{ status: 'new', lines: 2 }])
+
+    const moved = await as(adminId, () =>
+      db.query("update public.orders set status = 'confirmed' where id = $1 returning status", [
+        placed.id,
+      ]),
+    )
+    expect(moved.rows).toEqual([{ status: 'confirmed' }])
+
+    await expect(
+      as(adminId, () => db.query('update public.orders set total = 0 where id = $1', [placed.id])),
+    ).rejects.toThrow(/permission denied/)
+    await expect(
+      as(adminId, () =>
+        db.query("update public.orders set status = 'eaten' where id = $1", [placed.id]),
+      ),
+    ).rejects.toThrow(/check constraint/)
+  })
+
+  it('keeps the order as it was when a price changes or the item is deleted', async () => {
+    const before = await db.query('select total from public.orders where id = $1', [placed.id])
+    const { rows } = await db.query(
+      "insert into public.menu_items (category_id, name, price) values ('rice', 'Nasi Test', 10000) returning id",
+    )
+    const extra = await asGuest(() => placeOrder([{ id: rows[0].id, quantity: 3 }]))
+    await db.query('delete from public.menu_items where id = $1', [rows[0].id])
+    const lines = await db.query(
+      'select item_id, name, price, quantity, note from public.order_items where order_id = $1',
+      [extra.rows[0].placed.id],
+    )
+    expect(lines.rows).toEqual([
+      { item_id: null, name: 'Nasi Test', price: 10000, quantity: 3, note: '' },
+    ])
+
+    await db.query("update public.menu_items set price = price + 5000 where id = 'hf-3'")
+    const after = await db.query('select total from public.orders where id = $1', [placed.id])
+    expect(after.rows).toEqual(before.rows)
+    await db.query("update public.menu_items set price = price - 5000 where id = 'hf-3'")
+  })
+
+  it('gives the phone the item ids, so it can order the same again', async () => {
+    const { rows } = await asGuest(() =>
+      db.query('select public.order_status($1) as found', [placed.id]),
+    )
+    expect(rows[0].found.items.map((line) => line.item_id).sort()).toEqual(['hf-11', 'hf-3'])
+  })
+
+  const cancelOrder = (id) => db.query('select public.cancel_order($1) as cancelled', [id])
+
+  it('lets the guest call off a new order, and tells the admin it was them', async () => {
+    const { rows } = await asGuest(() => placeOrder([{ id: 'hf-3', quantity: 1 }]))
+    const { id } = rows[0].placed
+
+    const cancelled = await asGuest(() => cancelOrder(id))
+    expect(cancelled.rows[0].cancelled).toMatchObject({
+      id,
+      status: 'cancelled',
+      cancelled_by_guest: true,
+    })
+
+    const seen = await as(adminId, () =>
+      db.query('select status, cancelled_by_guest from public.orders where id = $1', [id]),
+    )
+    expect(seen.rows).toEqual([{ status: 'cancelled', cancelled_by_guest: true }])
+
+    // Calling it off twice changes nothing and says why.
+    await expect(asGuest(() => cancelOrder(id))).rejects.toThrow('order_not_cancellable')
+  })
+
+  it('refuses once the front office has the order, or when there is no such order', async () => {
+    // `placed` was confirmed by the admin above.
+    await expect(asGuest(() => cancelOrder(placed.id))).rejects.toThrow('order_not_cancellable')
+    const { rows } = await db.query('select status from public.orders where id = $1', [placed.id])
+    expect(rows).toEqual([{ status: 'confirmed' }])
+
+    await expect(
+      asGuest(() => cancelOrder('00000000-0000-0000-0000-000000000000')),
+    ).rejects.toThrow('order_not_found')
+  })
+
+  it('does not let an admin pretend a guest cancelled', async () => {
+    await expect(
+      as(adminId, () =>
+        db.query('update public.orders set cancelled_by_guest = true where id = $1', [placed.id]),
+      ),
+    ).rejects.toThrow(/permission denied/)
+  })
+
+  it('stops taking orders when they arrive far faster than a course could send them', async () => {
+    const existing = await count('select 1 from public.orders')
+    for (let n = existing; n < 30; n++) {
+      await asGuest(() => placeOrder([{ id: 'hf-3', quantity: 1 }]))
+    }
+    await expect(asGuest(() => placeOrder([{ id: 'hf-3', quantity: 1 }]))).rejects.toThrow(
+      'too_many_orders',
+    )
+  })
+})
+
+describe('the history of each order', () => {
+  it('records every status an order goes through, whoever moves it', async () => {
+    const { rows } = await db.query(
+      "insert into public.orders (customer_name, hole, total) values ('Sari', 4, 0) returning id",
+    )
+    const { id } = rows[0]
+    await as(adminId, () =>
+      db.query("update public.orders set status = 'confirmed' where id = $1", [id]),
+    )
+    // Not a change of status, so nothing to record.
+    await as(adminId, () =>
+      db.query("update public.orders set status = 'confirmed' where id = $1", [id]),
+    )
+    await db.query("update public.orders set status = 'cancelled' where id = $1", [id])
+
+    const events = await as(adminId, () =>
+      db.query('select status from public.order_events where order_id = $1 order by id', [id]),
+    )
+    expect(events.rows.map((row) => row.status)).toEqual(['new', 'confirmed', 'cancelled'])
+  })
+
+  it('is kept from guests and from logins that are not admins', async () => {
+    await expect(asGuest(() => db.query('select 1 from public.order_events'))).rejects.toThrow(
+      /permission denied/,
+    )
+    expect(await as(staffId, () => count('select 1 from public.order_events'))).toBe(0)
+    await expect(
+      as(adminId, () =>
+        db.query(
+          "insert into public.order_events (order_id, status) select id, 'x' from public.orders limit 1",
+        ),
+      ),
+    ).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('estimating how long an order takes', () => {
+  const itemIn = {}
+  const estimate = async (itemIds, hole) => {
+    const { rows } = await asGuest(() =>
+      db.query('select public.estimate_order($1, $2) as estimate', [itemIds, hole]),
+    )
+    return rows[0].estimate
+  }
+
+  // An order from the past, with each step `minutes` ago: { new: 600, confirmed: 597, ... }.
+  const pastOrder = async ({ hole, itemIds, steps }) => {
+    const statuses = Object.keys(steps)
+    const { rows } = await db.query(
+      `insert into public.orders (customer_name, hole, total, status, created_at)
+       values ('Past', $1, 0, $2, now() - make_interval(mins => $3)) returning id`,
+      [hole, statuses.at(-1), steps.new],
+    )
+    const { id } = rows[0]
+    for (const itemId of itemIds) {
+      await db.query(
+        `insert into public.order_items (order_id, item_id, name, price, quantity)
+         values ($1, $2, 'x', 0, 1)`,
+        [id, itemId],
+      )
+    }
+    await db.query('delete from public.order_events where order_id = $1', [id])
+    for (const status of statuses) {
+      await db.query(
+        `insert into public.order_events (order_id, status, at)
+         values ($1, $2, now() - make_interval(mins => $3))`,
+        [id, status, steps[status]],
+      )
+    }
+    return id
+  }
+
+  beforeAll(async () => {
+    // Orders left waiting by the tests above would count as ahead of every new one.
+    await db.query(
+      "update public.orders set status = 'cancelled' where status not in ('delivered', 'cancelled')",
+    )
+    for (const category of ['juice', 'beer', 'rice', 'noodles']) {
+      const { rows } = await db.query(
+        'select id from public.menu_items where category_id = $1 order by id limit 1',
+        [category],
+      )
+      itemIn[category] = rows[0].id
+    }
+  })
+
+  it('starts from the defaults before there is any history', async () => {
+    // Waiting 2 + kitchen 15 + travel 6.
+    expect(await estimate([itemIn.rice], 5)).toEqual({ minutes: 23, low: 20, high: 25 })
+    // Waiting 2 + drinks 3 + travel 6.
+    expect((await estimate([itemIn.juice], 5)).minutes).toBe(11)
+  })
+
+  it('learns each step from the orders before, per category and per hole', async () => {
+    // Ten drink orders to hole 3 and ten food orders, each with a drink, to hole 9, one at a
+    // time: 3 minutes to confirm, 5 or 25 in the kitchen, 4 or 10 out to the hole.
+    for (let n = 0; n < 10; n++) {
+      const start = 2000 + n * 60
+      await pastOrder({
+        hole: 3,
+        itemIds: [itemIn.juice],
+        steps: { new: start, confirmed: start - 3, delivering: start - 8, delivered: start - 12 },
+      })
+      await pastOrder({
+        hole: 9,
+        itemIds: [itemIn.rice, itemIn.juice],
+        steps: {
+          new: start - 30,
+          confirmed: start - 33,
+          delivering: start - 58,
+          delivered: start - 68,
+        },
+      })
+    }
+
+    // 3 + 5 + 4: the juice in the food orders waited for the food and does not count as slow.
+    expect((await estimate([itemIn.juice], 3)).minutes).toBe(12)
+    // 3 + 25 + 10.
+    expect((await estimate([itemIn.rice, itemIn.juice], 9)).minutes).toBe(38)
+    // Beer and noodles have no orders of their own yet, so their group's time stands in; a hole
+    // with none uses every hole's: (4 + 10) / 2.
+    expect((await estimate([itemIn.beer], 3)).minutes).toBe(12)
+    expect((await estimate([itemIn.noodles], 12)).minutes).toBe(35)
+    // No hole chosen yet: every hole's.
+    expect((await estimate([itemIn.juice], null)).minutes).toBe(15)
+  })
+
+  it('adds time for each order the kitchen is already on', async () => {
+    const waiting = []
+    for (let n = 0; n < 2; n++) {
+      const { rows } = await db.query(
+        "insert into public.orders (customer_name, hole, total, status) values ('Ahead', 1, 0, 'confirmed') returning id",
+      )
+      waiting.push(rows[0].id)
+    }
+    // 12 + 2 orders ahead × 4 minutes each (the default, with nothing learned yet).
+    expect((await estimate([itemIn.juice], 3)).minutes).toBe(20)
+    await db.query("update public.orders set status = 'cancelled' where id = any($1)", [waiting])
+  })
+
+  it('adds busy mode while it is on, and lets only an admin turn it on', async () => {
+    await expect(asGuest(() => db.query('select public.set_busy_mode(10)'))).rejects.toThrow(
+      /permission denied/,
+    )
+    await expect(as(staffId, () => db.query('select public.set_busy_mode(10)'))).rejects.toThrow(
+      'not_allowed',
+    )
+
+    const { rows } = await as(adminId, () => db.query('select public.set_busy_mode(10) as busy'))
+    expect(rows[0].busy.busy_minutes).toBe(10)
+    expect((await estimate([itemIn.juice], 3)).minutes).toBe(22)
+
+    // Two hours on, it has turned itself off.
+    await db.query("update public.order_settings set busy_until = now() - interval '1 minute'")
+    expect((await estimate([itemIn.juice], 3)).minutes).toBe(12)
+  })
+
+  it('counts down as the order moves along, and stops once it is over', async () => {
+    const orderEstimate = async (id) => {
+      const { rows } = await asGuest(() =>
+        db.query('select public.order_estimate($1) as estimate', [id]),
+      )
+      return rows[0].estimate
+    }
+
+    // Placed 1 minute ago: 2 of the 3 minutes' wait left, + 25 + 10.
+    const placed = await pastOrder({ hole: 9, itemIds: [itemIn.rice], steps: { new: 1 } })
+    expect((await orderEstimate(placed)).minutes).toBe(37)
+
+    // Confirmed 10 minutes ago: 15 of the kitchen's 25 left, + 10. The order placed above is
+    // ahead of it only while it is still waiting; it was placed after, so it is not.
+    const cooking = await pastOrder({
+      hole: 9,
+      itemIds: [itemIn.rice],
+      steps: { new: 13, confirmed: 10, preparing: 5 },
+    })
+    expect((await orderEstimate(cooking)).minutes).toBe(25)
+
+    // Sent out 1 minute ago to hole 3: 3 of the 4 minutes left.
+    const onTheWay = await pastOrder({
+      hole: 3,
+      itemIds: [itemIn.juice],
+      steps: { new: 20, confirmed: 18, delivering: 1 },
+    })
+    expect(await orderEstimate(onTheWay)).toEqual({ minutes: 3, low: 1, high: 5 })
+
+    // Running late is "nearly there", never a negative time.
+    const late = await pastOrder({
+      hole: 3,
+      itemIds: [itemIn.juice],
+      steps: { new: 40, confirmed: 38, delivering: 30 },
+    })
+    expect((await orderEstimate(late)).minutes).toBe(1)
+
+    await db.query("update public.orders set status = 'delivered' where id = $1", [onTheWay])
+    expect(await orderEstimate(onTheWay)).toBeNull()
+    expect(await orderEstimate('00000000-0000-0000-0000-000000000000')).toBeNull()
   })
 })
