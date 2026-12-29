@@ -1,9 +1,12 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import {
+  Bike,
   ChefHat,
   CircleAlert,
   Flag,
+  MapPin,
+  MapPinOff,
   Maximize,
   Minimize,
   Printer,
@@ -272,6 +275,32 @@ const cancel = (order) => {
                 <span class="order__name">{{ order.customer_name }}</span>
               </div>
 
+              <p v-if="order.location_check === 'on_site'" class="order__location">
+                <MapPin :size="16" :stroke-width="1.75" aria-hidden="true" />
+                Ordered at the resort
+              </p>
+              <p
+                v-else-if="order.location_check === 'unverified'"
+                class="order__location is-unverified"
+              >
+                <MapPinOff :size="16" :stroke-width="1.75" aria-hidden="true" />
+                <span>
+                  Location not verified<template v-if="order.status === 'new'"
+                    >. Check with the guest before confirming.</template
+                  >
+                </span>
+              </p>
+
+              <p v-if="order.runner_name" class="order__runner">
+                <Bike :size="16" :stroke-width="1.75" aria-hidden="true" />
+                {{ order.status === 'delivered' ? 'Delivered by' : 'Runner:' }}
+                {{ order.runner_name }}
+              </p>
+              <p v-else-if="order.status === 'delivering'" class="order__runner is-missing">
+                <Bike :size="16" :stroke-width="1.75" aria-hidden="true" />
+                No runner has taken this yet
+              </p>
+
               <ul class="order__lines">
                 <li v-for="line in order.order_items" :key="line.id" class="order__line">
                   <span class="order__quantity">{{ line.quantity }}×</span>
@@ -515,6 +544,38 @@ const cancel = (order) => {
   font-size: 15px;
   font-weight: 500;
   overflow-wrap: anywhere;
+}
+
+.order__location {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--n-500);
+  font-size: 13px;
+}
+
+.order__location svg {
+  flex-shrink: 0;
+}
+
+.order__location.is-unverified {
+  color: var(--orange-700);
+  font-weight: 500;
+}
+
+.order__runner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--n-900);
+  font-size: 14px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.order__runner.is-missing {
+  color: var(--n-500);
+  font-weight: 400;
 }
 
 .order__lines {

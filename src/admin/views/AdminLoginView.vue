@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { CircleAlert, Eye, EyeOff, UtensilsCrossed } from 'lucide-vue-next'
 import '../admin.css'
 import { isSupabaseConfigured } from '@/lib/supabase'
-import { NotMenuAdminError, signIn } from '../auth'
+import { NotStaffError, signIn } from '../auth'
 
 // Drawn as the finance app's sign-in (AuthCard and LoginForm).
 const route = useRoute()
@@ -16,14 +16,17 @@ const isPasswordVisible = ref(false)
 const error = ref('')
 const isSigningIn = ref(false)
 
-// Only ever return to an admin page, so a crafted link can't send someone elsewhere.
+// Only ever return to a staff page, so a crafted link can't send someone elsewhere. A runner sent
+// to the admin is passed on to their own page by the router guard.
 const nextPage = () => {
   const next = route.query.next
-  return typeof next === 'string' && next.startsWith('/admin/') ? next : { name: 'admin-orders' }
+  const isStaffPage =
+    typeof next === 'string' && (next.startsWith('/admin/') || next === '/delivery')
+  return isStaffPage ? next : { name: 'admin-orders' }
 }
 
 const describeSignInError = (cause) => {
-  if (cause instanceof NotMenuAdminError) return cause.message
+  if (cause instanceof NotStaffError) return cause.message
   if (cause?.code === 'invalid_credentials') return 'The email or password is wrong.'
   if (cause?.status === 429) return 'Too many tries. Wait a minute, then try again.'
   return 'Could not sign in. Check your connection and try again.'
@@ -61,7 +64,13 @@ const submit = async () => {
       <div class="login__card">
         <div class="login__heading">
           <h1>Welcome back</h1>
-          <p>Sign in to manage the restaurant menu</p>
+          <p>
+            {{
+              route.query.next === '/delivery'
+                ? 'Sign in to see your deliveries'
+                : 'Sign in to manage the restaurant menu'
+            }}
+          </p>
         </div>
 
         <p v-if="!isSupabaseConfigured" class="admin-error login__body" role="alert">

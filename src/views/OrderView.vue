@@ -38,11 +38,14 @@ let timer
 
 const stepIndex = computed(() => ORDER_STEPS.indexOf(order.value?.status))
 const isCancelled = computed(() => order.value?.status === 'cancelled')
-const statusHint = computed(() =>
-  isCancelled.value && order.value.cancelledByGuest
-    ? t('order.statusHint.cancelledByGuest')
-    : t(`order.statusHint.${order.value.status}`, { hole: order.value.hole }),
-)
+const statusHint = computed(() => {
+  const { status, hole, cancelledByGuest, runnerName } = order.value
+  if (isCancelled.value && cancelledByGuest) return t('order.statusHint.cancelledByGuest')
+  if (status === 'delivering' && runnerName) {
+    return t('order.statusHint.deliveringBy', { runner: runnerName, hole })
+  }
+  return t(`order.statusHint.${status}`, { hole })
+})
 
 const stop = () => clearInterval(timer)
 

@@ -14,7 +14,8 @@ see only what is shown, and lets only the logins listed in `menu_admins` change 
 
 1. Create a Supabase project.
 2. In its SQL editor, run the files in `supabase/migrations/` in order: `0001_menu.sql`,
-   `0002_menu_seed.sql`, `0003_item_sold_out.sql`, `0004_orders.sql`, `0005_order_estimates.sql`. The seed fills in the menu as it stood before
+   `0002_menu_seed.sql`, `0003_item_sold_out.sql`, `0004_orders.sql`, `0005_order_estimates.sql`,
+   `0006_delivery.sql`, `0007_order_location.sql`. The seed fills in the menu as it stood before
    the move (214 items in 18 sections), the outlet and its hours. All are safe to run again; the
    seed never overwrites a change made in the admin. When a new file is added later, run just that
    one.
@@ -31,7 +32,17 @@ see only what is shown, and lets only the logins listed in `menu_admins` change 
 
    To take access away: `delete from public.menu_admins where user_id = (select id from auth.users where email = '…');`
 
-6. Copy **Project Settings → API**: the project URL and the anon (or publishable) key into `.env`
+6. Create a login for each delivery person the same way (step 4), then add them with the name the
+   front office and guests should see:
+
+   ```sql
+   insert into public.delivery_runners (user_id, name)
+   select id, 'Andi' from auth.users where email = 'andi@example.com';
+   ```
+
+   To take access away: `delete from public.delivery_runners where user_id = (select id from auth.users where email = '…');`
+
+7. Copy **Project Settings → API**: the project URL and the anon (or publishable) key into `.env`
    locally, and into the Vercel project's environment variables:
 
    ```
@@ -80,8 +91,16 @@ a page that follows the order (`/en/order/<id>`), and the menu links back to it 
 - Guests cannot read the orders table. A phone follows its own order by the order's id, a random
   uuid that only it was given.
 - Nothing is paid in the app: the order says what to bring where, and the total to collect.
+- Sending an order asks for the phone's location (`0007_order_location.sql`). Clearly outside the
+  resort is refused. If the guest says no, or there is no good GPS fix, the order goes through
+  marked **Location not verified** in the admin: check with the guest or the course staff before
+  confirming it. The position is used for the check and not stored. A location can be faked, so
+  never start cooking an order that is still New.
+- The resort is a circle, 1,200 m around the middle of the course. To move or resize it, in the
+  SQL editor: `update public.order_settings set site_lat = 1.13587, site_lng = 103.96194, site_radius_m = 1200;`
+- One phone can have three unfinished orders at a time (from the last six hours).
 - As a guard against someone flooding the front office, no more than 30 orders are accepted in
-  any five minutes (`place_order` in `0004_orders.sql`).
+  any five minutes, counted separately for verified and unverified ones.
 - The number of holes is set in two places: the check on `orders.hole` in the migration and
   `HOLE_COUNT` in `src/data/orders.js`.
 - A guest can cancel their own order while it is still new, and order the same again once it is
@@ -92,6 +111,22 @@ a page that follows the order (`/en/order/<id>`), and the menu links back to it 
   10 orders to go on. Nothing is set per item. The front office's buttons are what it learns
   from, so they should be tapped when things actually happen. "Kitchen busy" on the Orders page
   adds 10–30 minutes to every estimate and turns itself off after two hours.
+
+## Delivery
+
+Delivery people open `/delivery` on their phones and sign in with their own login. The page shows
+each order's hole, guest, items, notes and total, and chimes when there is something new to bring
+out.
+
+- Orders appear there once the front office taps **Start preparing**. **Pick up and deliver**
+  moves the order to On the way with that runner's name on it; **Delivered** finishes it. **Give
+  back** returns it to Preparing for someone else, and a mistaken Delivered can be undone.
+- The name shows on the order's card in the admin, on the guest's order page, and to the other
+  runners. If two tap at once, the first gets the order and the other is told.
+- The front office can still tap **Send out** and **Mark delivered** itself. An order sent out that
+  way has no name on it until a runner takes it.
+- Runners see only the last day's orders that are being prepared, on the way, or their own, and
+  cannot open the admin (`0006_delivery.sql`).
 
 ## Development
 

@@ -19,7 +19,14 @@ export const ORDER_STEPS = ['new', 'confirmed', 'preparing', 'delivering', 'deli
 export const isOrderFinished = (status) => status === 'delivered' || status === 'cancelled'
 
 // Refusals the database words as a short code (see place_order). Anything else is 'failed'.
-const REFUSALS = ['order_empty', 'order_too_large', 'items_unavailable', 'too_many_orders']
+const REFUSALS = [
+  'order_empty',
+  'order_too_large',
+  'items_unavailable',
+  'too_many_orders',
+  'outside_resort',
+  'too_many_open_orders',
+]
 
 export class OrderError extends Error {
   constructor(reason, cause) {
@@ -29,8 +36,8 @@ export class OrderError extends Error {
   }
 }
 
-// `lines` as the cart gives them. Returns { id, orderNo }.
-export const placeOrder = async ({ name, hole, note, lines }) => {
+// `lines` as the cart gives them, `position` as locatePhone does. Returns { id, orderNo }.
+export const placeOrder = async ({ name, hole, note, lines, position }) => {
   const { data, error } = await supabase.rpc('place_order', {
     p_name: name,
     p_hole: hole,
@@ -40,6 +47,10 @@ export const placeOrder = async ({ name, hole, note, lines }) => {
       quantity: line.quantity,
       note: line.note.trim(),
     })),
+    p_lat: position?.lat ?? null,
+    p_lng: position?.lng ?? null,
+    p_accuracy_m: position?.accuracy ?? null,
+    p_device_id: getDeviceId(),
   })
   if (error)
     throw new OrderError(REFUSALS.includes(error.message) ? error.message : 'failed', error)
@@ -54,6 +65,8 @@ const toOrder = (data) => ({
   note: data.note,
   status: data.status,
   cancelledByGuest: data.cancelled_by_guest,
+  // Who is bringing it; empty until someone has taken it.
+  runnerName: data.runner_name ?? '',
   total: data.total,
   createdAt: data.created_at,
   items: data.items.map((line) => ({
@@ -113,6 +126,7 @@ export const cancelOrder = async (id) => {
 // back to it: to follow it while it is on its way, and to order the same again once it is over.
 const NAME_KEY = 'indah-puri:order-name'
 const ORDER_KEY = 'indah-puri:last-order'
+const DEVICE_KEY = 'indah-puri:device-id'
 // A round takes four to five hours; after this the link back to an old order is just clutter.
 const REMEMBER_ORDER_MS = 6 * 60 * 60 * 1000
 
@@ -131,6 +145,16 @@ const write = (key, value) => {
   } catch {
     // Storage can be unavailable (private mode); the guest just types their name again.
   }
+}
+
+// A random id for this phone, so the database can limit how many unfinished orders it has. Null
+// where one can't be made (crypto.randomUUID needs https); the order then goes without.
+const getDeviceId = () => {
+  const saved = read(DEVICE_KEY)
+  if (typeof saved === 'string') return saved
+  const id = globalThis.crypto?.randomUUID?.() ?? null
+  write(DEVICE_KEY, id)
+  return id
 }
 
 export const getSavedName = () => {

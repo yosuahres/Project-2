@@ -68,6 +68,9 @@ export const messages = {
       total: 'Total',
       place: 'Place order',
       placing: 'Sending…',
+      locating: 'Checking location…',
+      locationHint:
+        'Ordering is for guests at the resort, so your phone will ask to share its location. We do not store it.',
       needName: 'Enter your name so we know who the order is for.',
       needHole: 'Choose the hole to bring your order to.',
       errors: {
@@ -78,6 +81,10 @@ export const messages = {
           'Something on your order just sold out and was taken off. Check your order and send it again.',
         too_many_orders:
           'We are receiving a lot of orders right now. Please try again in a few minutes.',
+        outside_resort:
+          'You can only order while you are at Indah Puri. If you are here, wait a moment for a better GPS signal and try again, or order from our staff.',
+        too_many_open_orders:
+          'You already have 3 orders on their way. You can order again once one has arrived.',
       },
       track: 'Order #{no}',
       trackHint: 'See how your order is getting on',
@@ -120,6 +127,7 @@ export const messages = {
         confirmed: 'The front office has your order.',
         preparing: 'Your order is being prepared.',
         delivering: 'Your order is on its way to hole {hole}.',
+        deliveringBy: '{runner} is bringing your order to hole {hole}.',
         delivered: 'Your order has been delivered. Enjoy!',
         cancelled:
           'This order was cancelled. Please contact the front office if you have questions.',
@@ -208,6 +216,9 @@ export const messages = {
       total: 'Total',
       place: 'Kirim pesanan',
       placing: 'Mengirim…',
+      locating: 'Memeriksa lokasi…',
+      locationHint:
+        'Pemesanan hanya untuk tamu di area resor, jadi ponsel Anda akan meminta izin lokasi. Lokasi Anda tidak kami simpan.',
       needName: 'Isi nama Anda agar kami tahu pesanan ini untuk siapa.',
       needHole: 'Pilih hole tujuan pengantaran pesanan.',
       errors: {
@@ -218,6 +229,10 @@ export const messages = {
         items_unavailable:
           'Ada item yang baru saja habis dan sudah dikeluarkan dari pesanan. Periksa pesanan Anda lalu kirim lagi.',
         too_many_orders: 'Pesanan sedang sangat ramai. Silakan coba lagi beberapa menit lagi.',
+        outside_resort:
+          'Pemesanan hanya bisa dilakukan saat Anda berada di Indah Puri. Jika Anda sudah di sini, tunggu sebentar sampai sinyal GPS membaik lalu coba lagi, atau pesan lewat staf kami.',
+        too_many_open_orders:
+          'Anda masih punya 3 pesanan yang belum tiba. Anda bisa memesan lagi setelah salah satunya tiba.',
       },
       track: 'Pesanan #{no}',
       trackHint: 'Lihat perkembangan pesanan Anda',
@@ -260,6 +275,7 @@ export const messages = {
         confirmed: 'Pesanan Anda sudah diterima front office.',
         preparing: 'Pesanan Anda sedang disiapkan.',
         delivering: 'Pesanan Anda sedang diantar ke hole {hole}.',
+        deliveringBy: '{runner} sedang mengantar pesanan Anda ke hole {hole}.',
         delivered: 'Pesanan Anda sudah diantar. Selamat menikmati!',
         cancelled: 'Pesanan ini dibatalkan. Silakan hubungi front office jika ada pertanyaan.',
         cancelledByGuest: 'Anda membatalkan pesanan ini.',

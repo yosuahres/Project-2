@@ -13,7 +13,7 @@ const isDrawerOpen = ref(false)
 provide('admin:openDrawer', () => (isDrawerOpen.value = true))
 
 // Orders are watched from every admin page, so a new one is heard while editing the menu too.
-onMounted(startOrderWatch)
+onMounted(() => startOrderWatch())
 onBeforeUnmount(stopOrderWatch)
 
 const route = useRoute()

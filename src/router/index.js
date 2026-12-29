@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { getSavedLanguage, saveLanguage, translate } from '@/i18n'
 import MenuView from '@/views/MenuView.vue'
-import { adminGuard } from '@/admin/auth'
+import { staffGuard } from '@/admin/auth'
 
 const LANG = ':lang(en|id)'
 
@@ -78,6 +78,13 @@ const routes = [
       },
     ],
   },
+  // For the people who bring orders out, on their phones. Signs in like the admin.
+  {
+    path: '/delivery',
+    name: 'delivery',
+    component: () => import('@/admin/views/DeliveryView.vue'),
+    meta: { admin: true, requiresRunner: true, title: 'Deliveries' },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
@@ -92,11 +99,11 @@ const router = createRouter({
   },
 })
 
-router.beforeEach(adminGuard)
+router.beforeEach(staffGuard)
 
 router.afterEach((to) => {
   if (to.meta.admin) {
-    document.title = `${to.meta.title ?? 'Menu admin'} · Menu Admin`
+    document.title = `${to.meta.title ?? 'Menu admin'} · ${to.meta.requiresRunner ? 'Indah Puri' : 'Menu Admin'}`
     return
   }
 

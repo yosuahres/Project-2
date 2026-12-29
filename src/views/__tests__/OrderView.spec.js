@@ -91,6 +91,16 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('an order a runner has taken', () => {
+  it('names the runner once there is one', async () => {
+    const { wrapper } = await mountAt(anOrder({ status: 'delivering', runnerName: 'Andi' }))
+    expect(wrapper.text()).toContain('Andi is bringing your order to hole 7.')
+    wrapper.unmount()
+    const { wrapper: unnamed } = await mountAt(anOrder({ status: 'delivering', runnerName: '' }))
+    expect(unnamed.text()).toContain('Your order is on its way to hole 7.')
+  })
+})
+
 describe('a new order', () => {
   it('can be called off after a second tap, and then says the guest did it', async () => {
     const { wrapper } = await mountAt(anOrder())

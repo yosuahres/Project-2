@@ -6,6 +6,7 @@ import NoteSheet from '@/components/NoteSheet.vue'
 import QuantityStepper from '@/components/QuantityStepper.vue'
 import { useI18n } from '@/i18n'
 import { ITEM_NOTE_MAX_LENGTH, useCart } from '@/data/cart'
+import { locatePhone } from '@/data/location'
 import { formatPrice } from '@/data/menu'
 import { refreshMenu } from '@/data/menu-store'
 import {
@@ -30,6 +31,7 @@ const cart = useCart()
 const name = ref(getSavedName())
 const error = ref('')
 const isSending = ref(false)
+const isLocating = ref(false)
 
 // How long it would take, asked again whenever what is picked or the hole changes, and every
 // minute while the guest decides, since the kitchen fills and empties meanwhile.
@@ -100,17 +102,26 @@ const problem = computed(() => {
   return ''
 })
 
+const submitLabel = computed(() => {
+  if (isLocating.value) return t('order.locating')
+  return isSending.value ? t('order.placing') : t('order.place')
+})
+
 const submit = async () => {
   error.value = problem.value
   if (error.value || isSending.value || !cart.lines.value.length) return
 
   isSending.value = true
   try {
+    isLocating.value = true
+    const position = await locatePhone()
+    isLocating.value = false
     const order = await placeOrder({
       name: name.value.trim(),
       hole: orderDraft.hole,
       note: orderDraft.note.trim(),
       lines: cart.lines.value,
+      position,
     })
     saveName(name.value.trim())
     rememberOrder(order)
@@ -268,9 +279,10 @@ const submit = async () => {
             <strong>{{ formatPrice(cart.total.value) }}</strong>
           </p>
           <button type="submit" class="pay-bar__submit" :disabled="isSending">
-            {{ isSending ? t('order.placing') : t('order.place') }}
+            {{ submitLabel }}
           </button>
         </div>
+        <p class="pay-bar__location">{{ t('order.locationHint') }}</p>
       </footer>
     </form>
 
@@ -578,6 +590,12 @@ legend.field__label {
   font-size: 20px;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
+}
+
+.pay-bar__location {
+  margin-top: 10px;
+  color: var(--color-muted);
+  font-size: 13px;
 }
 
 .pay-bar__submit {

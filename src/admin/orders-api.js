@@ -5,7 +5,7 @@
 import { supabase } from '@/lib/supabase'
 
 const ORDER_COLUMNS =
-  'id, order_no, customer_name, hole, note, status, cancelled_by_guest, total, created_at, updated_at, order_items (id, name, price, quantity, note)'
+  'id, order_no, customer_name, hole, note, status, cancelled_by_guest, location_check, runner_id, runner_name, total, created_at, updated_at, order_items (id, name, price, quantity, note)'
 
 const unwrap = ({ data, error }) => {
   if (error) throw error
@@ -55,7 +55,7 @@ export const setOrderStatus = async (id, status, fromStatus) => {
 }
 
 // Calls `onChange` whenever an order is placed or changes status, from any phone or admin.
-// Row level security decides which changes are sent, so only admins hear anything. Returns a
+// Row level security decides which changes are sent, so only staff hear anything. Returns a
 // function that stops listening.
 export const watchOrderChanges = (onChange) => {
   const channel = supabase
@@ -67,6 +67,27 @@ export const watchOrderChanges = (onChange) => {
     })
   return () => supabase.removeChannel(channel)
 }
+
+// What a runner does from the delivery page (supabase/migrations/0006_delivery.sql). The database
+// checks that they are a runner and that the order is still theirs to move.
+export class DeliveryUnavailableError extends Error {
+  constructor() {
+    super('This order was just taken by someone else, or changed by the front office.')
+    this.name = 'DeliveryUnavailableError'
+  }
+}
+
+const callDelivery = async (fn, params) => {
+  const { error } = await supabase.rpc(fn, params)
+  if (error?.message === 'delivery_unavailable') throw new DeliveryUnavailableError()
+  if (error) throw error
+}
+
+export const takeDelivery = (id) => callDelivery('take_delivery', { p_id: id })
+
+// To 'delivered', back to 'preparing' to give it up, or back to 'delivering' to undo.
+export const moveDelivery = (id, status) =>
+  callDelivery('move_delivery', { p_id: id, p_status: status })
 
 // Busy mode (supabase/migrations/0005_order_estimates.sql): extra minutes added to every guest's
 // estimate while the kitchen is slammed. The server turns it off two hours after it was set.

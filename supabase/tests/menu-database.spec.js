@@ -477,6 +477,76 @@ describe('ordering from the course', () => {
   })
 })
 
+describe('keeping made-up orders out', () => {
+  const COURSE = { lat: 1.13587, lng: 103.96194 }
+  const SEKUPANG_TERMINAL = { lat: 1.1236, lng: 103.9266 }
+  const PHONE = '11111111-1111-4111-8111-111111111111'
+
+  const orderFrom = async ({ lat, lng, accuracy = 15, device = null } = {}) => {
+    const { rows } = await asGuest(() =>
+      db.query(
+        `select public.place_order('Budi', 7, '', '[{"id": "hf-3", "quantity": 1}]'::jsonb,
+                                   $1, $2, $3, $4) as placed`,
+        [lat ?? null, lng ?? null, lat == null ? null : accuracy, device],
+      ),
+    )
+    return rows[0].placed.id
+  }
+  const checkOf = async (id) =>
+    (await db.query('select location_check from public.orders where id = $1', [id])).rows[0]
+      .location_check
+  const age = () => db.query("update public.orders set created_at = now() - interval '10 minutes'")
+
+  // The tests above leave the five-minute limit used up.
+  beforeAll(age)
+
+  it('accepts an order from anywhere on the course, corners included', async () => {
+    expect(await checkOf(await orderFrom(COURSE))).toBe('on_site')
+    for (const lat of [1.1304, 1.1413]) {
+      for (const lng of [103.9565, 103.9674]) {
+        expect(await checkOf(await orderFrom({ lat, lng }))).toBe('on_site')
+      }
+    }
+  })
+
+  it('refuses one from elsewhere', async () => {
+    await expect(orderFrom(SEKUPANG_TERMINAL)).rejects.toThrow('outside_resort')
+    await expect(orderFrom({ lat: 1.29, lng: 103.85 })).rejects.toThrow('outside_resort')
+  })
+
+  it('marks one it cannot place as unverified instead of refusing it', async () => {
+    expect(await checkOf(await orderFrom())).toBe('unverified')
+    // An approximate location says too little, whichever side of the line it falls.
+    expect(await checkOf(await orderFrom({ ...COURSE, accuracy: 5000 }))).toBe('unverified')
+    expect(await checkOf(await orderFrom({ ...SEKUPANG_TERMINAL, accuracy: 5000 }))).toBe(
+      'unverified',
+    )
+    expect(await checkOf(await orderFrom({ lat: 500, lng: 0 }))).toBe('unverified')
+  })
+
+  it('leaves no way around the check', async () => {
+    const { rows } = await db.query("select pronargs from pg_proc where proname = 'place_order'")
+    expect(rows).toEqual([{ pronargs: 8 }])
+  })
+
+  it('lets one phone have three unfinished orders', async () => {
+    const first = await orderFrom({ ...COURSE, device: PHONE })
+    await orderFrom({ ...COURSE, device: PHONE })
+    await orderFrom({ ...COURSE, device: PHONE })
+    await expect(orderFrom({ ...COURSE, device: PHONE })).rejects.toThrow('too_many_open_orders')
+
+    await db.query("update public.orders set status = 'delivered' where id = $1", [first])
+    await orderFrom({ ...COURSE, device: PHONE })
+  })
+
+  it('keeps taking orders from the course while unverified ones flood in', async () => {
+    await age()
+    for (let n = 0; n < 30; n++) await orderFrom()
+    await expect(orderFrom()).rejects.toThrow('too_many_orders')
+    expect(await checkOf(await orderFrom(COURSE))).toBe('on_site')
+  })
+})
+
 describe('the history of each order', () => {
   it('records every status an order goes through, whoever moves it', async () => {
     const { rows } = await db.query(
@@ -674,5 +744,134 @@ describe('estimating how long an order takes', () => {
     await db.query("update public.orders set status = 'delivered' where id = $1", [onTheWay])
     expect(await orderEstimate(onTheWay)).toBeNull()
     expect(await orderEstimate('00000000-0000-0000-0000-000000000000')).toBeNull()
+  })
+})
+
+describe('delivering an order', () => {
+  let andiId
+  let rudiId
+
+  const addOrder = async (status) => {
+    const { rows } = await db.query(
+      "insert into public.orders (customer_name, hole, total, status) values ('Sari', 4, 0, $1) returning id",
+      [status],
+    )
+    await db.query(
+      "insert into public.order_items (order_id, name, price, quantity) values ($1, 'Es Teh', 0, 1)",
+      [rows[0].id],
+    )
+    return rows[0].id
+  }
+  const take = (userId, id) => as(userId, () => db.query('select public.take_delivery($1)', [id]))
+  const move = (userId, id, status) =>
+    as(userId, () => db.query('select public.move_delivery($1, $2)', [id, status]))
+  const runnerOf = async (id) => {
+    const { rows } = await db.query(
+      'select status, runner_id, runner_name from public.orders where id = $1',
+      [id],
+    )
+    return rows[0]
+  }
+  const sees = (userId, id) =>
+    as(userId, () => count('select 1 from public.orders where id = $1', [id]))
+
+  beforeAll(async () => {
+    andiId = await createUser('andi@test')
+    rudiId = await createUser('rudi@test')
+    await db.query(
+      "insert into public.delivery_runners (user_id, name) values ($1, 'Andi'), ($2, 'Rudi')",
+      [andiId, rudiId],
+    )
+  })
+
+  it('goes to the first runner who takes it, whose name the guest then sees', async () => {
+    const id = await addOrder('preparing')
+    await take(andiId, id)
+    expect(await runnerOf(id)).toEqual({
+      status: 'delivering',
+      runner_id: andiId,
+      runner_name: 'Andi',
+    })
+    await expect(take(rudiId, id)).rejects.toThrow('delivery_unavailable')
+    await expect(move(rudiId, id, 'delivered')).rejects.toThrow('delivery_unavailable')
+
+    const { rows } = await asGuest(() => db.query('select public.order_status($1) as found', [id]))
+    expect(rows[0].found.runner_name).toBe('Andi')
+
+    await move(andiId, id, 'delivered')
+    expect(await runnerOf(id)).toMatchObject({ status: 'delivered', runner_name: 'Andi' })
+    // A mistaken tap can be undone, and it is still theirs.
+    await move(andiId, id, 'delivering')
+    expect(await runnerOf(id)).toMatchObject({ status: 'delivering', runner_id: andiId })
+  })
+
+  it('can be taken after the front office sent it out with nobody on it', async () => {
+    const id = await addOrder('preparing')
+    await as(adminId, () =>
+      db.query("update public.orders set status = 'delivering' where id = $1", [id]),
+    )
+    expect((await runnerOf(id)).runner_id).toBeNull()
+    await take(rudiId, id)
+    expect((await runnerOf(id)).runner_name).toBe('Rudi')
+  })
+
+  it('is nobody’s again once the runner or the front office puts it back', async () => {
+    const id = await addOrder('preparing')
+    const free = { status: 'preparing', runner_id: null, runner_name: '' }
+    await take(andiId, id)
+    await move(andiId, id, 'preparing')
+    expect(await runnerOf(id)).toEqual(free)
+
+    await take(rudiId, id)
+    await as(adminId, () =>
+      db.query("update public.orders set status = 'preparing' where id = $1", [id]),
+    )
+    expect(await runnerOf(id)).toEqual(free)
+  })
+
+  it('shows runners only orders to take, on the way, or their own', async () => {
+    const waiting = await addOrder('new')
+    const ready = await addOrder('preparing')
+    const done = await addOrder('preparing')
+    await take(andiId, done)
+    await move(andiId, done, 'delivered')
+
+    expect(await sees(andiId, waiting)).toBe(0)
+    expect(await sees(andiId, ready)).toBe(1)
+    expect(await sees(andiId, done)).toBe(1)
+    expect(await sees(rudiId, done)).toBe(0)
+
+    const lines = (userId, id) =>
+      as(userId, () => count('select 1 from public.order_items where order_id = $1', [id]))
+    expect(await lines(andiId, ready)).toBe(1)
+    expect(await lines(rudiId, done)).toBe(0)
+  })
+
+  it('lets a runner do nothing else', async () => {
+    const waiting = await addOrder('new')
+    const mine = await addOrder('preparing')
+    await expect(take(andiId, waiting)).rejects.toThrow('delivery_unavailable')
+    await take(andiId, mine)
+    await expect(move(andiId, mine, 'cancelled')).rejects.toThrow('delivery_unavailable')
+    expect(
+      await as(andiId, () =>
+        count("update public.orders set status = 'cancelled' where id = $1 returning id", [mine]),
+      ),
+    ).toBe(0)
+    await expect(
+      as(andiId, () => db.query("update public.delivery_runners set name = 'Boss'")),
+    ).rejects.toThrow(/permission denied/)
+    expect(await as(andiId, () => count('select 1 from public.delivery_runners'))).toBe(1)
+  })
+
+  it('is refused to guests, other logins, and admins who are not runners', async () => {
+    const id = await addOrder('preparing')
+    await expect(asGuest(() => db.query('select public.take_delivery($1)', [id]))).rejects.toThrow(
+      /permission denied/,
+    )
+    await expect(take(staffId, id)).rejects.toThrow('not_allowed')
+    await expect(take(adminId, id)).rejects.toThrow('not_allowed')
+    await expect(move(staffId, id, 'delivered')).rejects.toThrow('not_allowed')
+    expect(await sees(staffId, id)).toBe(0)
   })
 })

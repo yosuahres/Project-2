@@ -1,8 +1,8 @@
-// The last day's orders, kept up to date while any admin page is open, so the front office hears
-// a new order arrive whichever page they are on. Supabase's realtime service rings the moment an
-// order is placed or changed, and the list is fetched again; it only ever says "look again", so
-// moving to another backend means swapping that ring for a different one. Asking again every so
-// often stays underneath, in case the connection drops without anyone noticing.
+// The last day's orders, kept up to date while any admin page or the delivery page is open, so the
+// front office hears a new order arrive whichever page they are on. Supabase's realtime service
+// rings the moment an order is placed or changed, and the list is fetched again; it only ever says
+// "look again", so moving to another backend means swapping that ring for a different one. Asking
+// again every so often stays underneath, in case the connection drops without anyone noticing.
 import { computed, ref } from 'vue'
 import { describeError } from './menu-admin-api'
 import { fetchOrders, watchOrderChanges } from './orders-api'
@@ -107,7 +107,7 @@ const letScreenSleep = () => {
 }
 
 // Two rising tones, played twice, loud enough to carry across a front office.
-const chime = () => {
+export const chime = () => {
   if (!audio) return
   if (audio.state !== 'running') {
     audio.resume().catch(() => {})
@@ -141,11 +141,12 @@ const announceGuestCancels = (fetched) => {
   }
 }
 
-const announceNew = (fetched) => {
+// What the front office hears about. The delivery page passes its own to startOrderWatch.
+const announceNew = (fetched, { isFirstLoad }) => {
   const fresh = fetched.filter((order) => order.status === 'new' && !announcedIds.has(order.id))
   for (const order of fetched) announcedIds.add(order.id)
   // Orders already waiting when the admin was opened are on screen; they are not news.
-  if (!hasLoadedOnce) return
+  if (isFirstLoad) return
   announceGuestCancels(fetched)
   if (!fresh.length) return
   chime()
@@ -182,7 +183,7 @@ const fetchLatest = async () => {
     const fetched = await fetchOrders(new Date(Date.now() - WINDOW_MS))
     // Signed out while this was on its way.
     if (!timer) return
-    announceNew(fetched)
+    announce(fetched, { before: orders.value, isFirstLoad: !hasLoadedOnce })
     hasLoadedOnce = true
     orders.value = fetched
     checkedAt.value = new Date()
@@ -196,6 +197,7 @@ const fetchLatest = async () => {
 }
 
 let timer = null
+let announce = announceNew
 let stopWatching = null
 
 // Browsers slow timers in a hidden tab, so coming back to it checks straight away.
@@ -205,9 +207,11 @@ const loadWhenShown = () => {
   keepScreenOn()
 }
 
-// Called by the admin frame as it appears and goes.
-export const startOrderWatch = () => {
+// Called by the admin frame, and the delivery page, as it appears and goes. `announcer` is called
+// with each list fetched, before it replaces the one on screen.
+export const startOrderWatch = (announcer = announceNew) => {
   if (timer) return
+  announce = announcer
   timer = setInterval(load, POLL_MS)
   stopWatching = watchOrderChanges(load)
   document.addEventListener('visibilitychange', loadWhenShown)
