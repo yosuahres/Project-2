@@ -41,6 +41,21 @@ export const messages = {
         browse: 'Browse all categories',
       },
     },
+    location: {
+      title: 'Are you at Indah Puri?',
+      text: 'You can order food to your hole while you are at the resort. Share your location so we know you are here. We only use it to check this and do not store it.',
+      share: 'Share my location',
+      browse: 'Just look at the menu',
+      retryTitle: 'We could not get your location',
+      retryText:
+        'Orders with a location are confirmed faster. If you did not allow it, turn it on and try again:',
+      stepsIphone:
+        'iPhone: Settings → Privacy & Security → Location Services → Safari Websites → While Using the App. Then reload this page.',
+      stepsAndroid:
+        'Android: tap the icon beside the web address → Permissions → Location → Allow. Check that location is on for the phone too.',
+      tryAgain: 'Try again',
+      sendWithout: 'Send without location',
+    },
     order: {
       add: 'Add {name}',
       addOne: 'One more {name}',
@@ -188,6 +203,21 @@ export const messages = {
         noResultsHint: 'Periksa ejaan atau coba kata yang lebih pendek.',
         browse: 'Lihat semua kategori',
       },
+    },
+    location: {
+      title: 'Apakah Anda di Indah Puri?',
+      text: 'Anda bisa memesan makanan ke hole Anda selama berada di resor. Bagikan lokasi agar kami tahu Anda di sini. Lokasi hanya dipakai untuk pengecekan ini dan tidak disimpan.',
+      share: 'Bagikan lokasi saya',
+      browse: 'Lihat menu saja',
+      retryTitle: 'Lokasi Anda tidak didapat',
+      retryText:
+        'Pesanan dengan lokasi lebih cepat dikonfirmasi. Jika tadi belum diizinkan, aktifkan lalu coba lagi:',
+      stepsIphone:
+        'iPhone: Pengaturan → Privasi & Keamanan → Layanan Lokasi → Situs Web Safari → Saat Menggunakan App. Lalu muat ulang halaman ini.',
+      stepsAndroid:
+        'Android: ketuk ikon di samping alamat web → Izin → Lokasi → Izinkan. Pastikan lokasi ponsel juga aktif.',
+      tryAgain: 'Coba lagi',
+      sendWithout: 'Kirim tanpa lokasi',
     },
     order: {
       add: 'Tambah {name}',

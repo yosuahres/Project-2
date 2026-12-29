@@ -6,10 +6,11 @@ import MenuItemRow from '@/components/MenuItemRow.vue'
 import CategorySheet from '@/components/CategorySheet.vue'
 import AppIcon from '@/components/AppIcon.vue'
 import LoadStatus from '@/components/LoadStatus.vue'
+import LocationWelcome from '@/components/LocationWelcome.vue'
 import { useI18n } from '@/i18n'
 import { formatPrice, POPULAR_ID } from '@/data/menu'
 import { useCart } from '@/data/cart'
-import { getLastOrder } from '@/data/orders'
+import { canOrder, getLastOrder } from '@/data/orders'
 import { useMenu } from '@/data/menu-store'
 import { searchMenu } from '@/data/menu-search'
 
@@ -285,6 +286,8 @@ onBeforeUnmount(() => {
     @close="isPickerOpen = false"
     @select="selectCategory"
   />
+
+  <LocationWelcome v-if="canOrder" />
 </template>
 
 <style scoped>

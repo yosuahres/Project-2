@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '@/components/AppIcon.vue'
+import LocationSheet from '@/components/LocationSheet.vue'
 import NoteSheet from '@/components/NoteSheet.vue'
 import QuantityStepper from '@/components/QuantityStepper.vue'
 import { useI18n } from '@/i18n'
@@ -32,6 +33,8 @@ const name = ref(getSavedName())
 const error = ref('')
 const isSending = ref(false)
 const isLocating = ref(false)
+// Open when the phone gave no location: the guest tries again or sends without it.
+const isLocationSheetOpen = ref(false)
 
 // How long it would take, asked again whenever what is picked or the hole changes, and every
 // minute while the guest decides, since the kitchen fills and empties meanwhile.
@@ -107,15 +110,33 @@ const submitLabel = computed(() => {
   return isSending.value ? t('order.placing') : t('order.place')
 })
 
+const locate = async () => {
+  isLocating.value = true
+  const position = await locatePhone()
+  isLocating.value = false
+  return position
+}
+
 const submit = async () => {
   error.value = problem.value
-  if (error.value || isSending.value || !cart.lines.value.length) return
+  if (error.value || isSending.value || isLocating.value || !cart.lines.value.length) return
 
+  const position = await locate()
+  if (position) await send(position)
+  else isLocationSheetOpen.value = true
+}
+
+const retryLocation = async () => {
+  const position = await locate()
+  // Closing the sheet meanwhile means not sending after all.
+  if (position && isLocationSheetOpen.value) await send(position)
+}
+
+// `position` is null when the guest sends without one; the front office then checks the order.
+const send = async (position) => {
+  isLocationSheetOpen.value = false
   isSending.value = true
   try {
-    isLocating.value = true
-    const position = await locatePhone()
-    isLocating.value = false
     const order = await placeOrder({
       name: name.value.trim(),
       hole: orderDraft.hole,
@@ -278,13 +299,23 @@ const submit = async () => {
             <span>{{ t('order.totalPayment') }}</span>
             <strong>{{ formatPrice(cart.total.value) }}</strong>
           </p>
-          <button type="submit" class="pay-bar__submit" :disabled="isSending">
+          <button type="submit" class="pay-bar__submit" :disabled="isSending || isLocating">
             {{ submitLabel }}
           </button>
         </div>
         <p class="pay-bar__location">{{ t('order.locationHint') }}</p>
       </footer>
     </form>
+
+    <LocationSheet
+      :open="isLocationSheetOpen"
+      is-retry
+      :is-locating="isLocating"
+      :skip-label="t('location.sendWithout')"
+      @share="retryLocation"
+      @skip="send(null)"
+      @close="isLocationSheetOpen = false"
+    />
 
     <NoteSheet
       :open="noteSheet !== null"

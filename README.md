@@ -91,8 +91,9 @@ a page that follows the order (`/en/order/<id>`), and the menu links back to it 
 - Guests cannot read the orders table. A phone follows its own order by the order's id, a random
   uuid that only it was given.
 - Nothing is paid in the app: the order says what to bring where, and the total to collect.
-- Sending an order asks for the phone's location (`0007_order_location.sql`). Clearly outside the
-  resort is refused. If the guest says no, or there is no good GPS fix, the order goes through
+- The menu asks for the phone's location when it opens, once per visit, and once more if the guest
+  says no. Sending an order asks again (`0007_order_location.sql`). Clearly outside the
+  resort is refused. If the guest sends without a location, or it is too vague, the order goes through
   marked **Location not verified** in the admin: check with the guest or the course staff before
   confirming it. The position is used for the check and not stored. A location can be faked, so
   never start cooking an order that is still New.

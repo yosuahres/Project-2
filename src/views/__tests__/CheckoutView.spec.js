@@ -18,6 +18,7 @@ vi.mock('@/data/menu-store', () => ({
 }))
 
 const { default: CheckoutView } = await import('../CheckoutView.vue')
+const { default: LocationSheet } = await import('@/components/LocationSheet.vue')
 const { useCart } = await import('@/data/cart')
 const { orderDraft } = await import('@/data/orders')
 
@@ -72,14 +73,37 @@ describe('sending an order', () => {
     expect(router.currentRoute.value.name).toBe('order')
   })
 
-  it('still sends when the guest will not share it', async () => {
+  it('asks again when the guest will not share it, and sends without only if they say so', async () => {
     usePhone((found, refused) => refused({ code: 1 }))
     const { wrapper, router } = await mountCheckout()
     await wrapper.find('form').trigger('submit')
     await flushPromises()
+    const sheet = wrapper.findComponent(LocationSheet)
+    expect(sheet.props('open')).toBe(true)
+    expect(sentOrder()).toBeUndefined()
+
+    sheet.vm.$emit('share')
+    await flushPromises()
+    expect(sheet.props('open')).toBe(true)
+    expect(sentOrder()).toBeUndefined()
+
+    sheet.vm.$emit('skip')
+    await flushPromises()
 
     expect(sentOrder()).toMatchObject({ p_lat: null, p_lng: null, p_accuracy_m: null })
     expect(router.currentRoute.value.name).toBe('order')
+  })
+
+  it('sends as soon as a second try finds the phone', async () => {
+    usePhone((found, refused) => refused({ code: 1 }))
+    const { wrapper } = await mountCheckout()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    usePhone((found) => found({ coords: { latitude: 1.136, longitude: 103.962, accuracy: 12 } }))
+    wrapper.findComponent(LocationSheet).vm.$emit('share')
+    await flushPromises()
+    expect(sentOrder()).toMatchObject({ p_lat: 1.136 })
   })
 
   it('says why an order from elsewhere is refused, and keeps it', async () => {

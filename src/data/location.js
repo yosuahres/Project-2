@@ -26,3 +26,30 @@ export const locatePhone = () =>
       { enableHighAccuracy: true, timeout: FIX_TIMEOUT_MS, maximumAge: MAX_AGE_MS },
     )
   })
+
+// Whether to ask as the menu opens: once per visit, and not when the phone already allows it.
+const ASKED_KEY = 'indah-puri:location-asked'
+
+export const shouldAskAtStart = async () => {
+  if (!navigator.geolocation) return false
+  try {
+    if (sessionStorage.getItem(ASKED_KEY)) return false
+  } catch {
+    // Storage can be unavailable (private mode); ask anyway.
+  }
+  try {
+    const { state } = await navigator.permissions.query({ name: 'geolocation' })
+    return state !== 'granted'
+  } catch {
+    // Older browsers can't say.
+    return true
+  }
+}
+
+export const stopAskingAtStart = () => {
+  try {
+    sessionStorage.setItem(ASKED_KEY, '1')
+  } catch {
+    // As above: the guest is asked again next time the menu opens.
+  }
+}
